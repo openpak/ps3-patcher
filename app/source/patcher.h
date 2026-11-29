@@ -22,6 +22,7 @@
 #define OPENPAK_INSTALLED  OPENPAK_DIR "/installed.txt"
 #define OPENPAK_CATCHER_STATUS  OPENPAK_DIR "/catcher.status"
 #define OPENPAK_CATCHER_LOG     OPENPAK_DIR "/catcher.caught.log"
+#define OPENPAK_CATCHLIST_CACHE OPENPAK_DIR "/catchlist.dat"
 
 typedef struct {
 	char fw[16];          /* "4.93" */
@@ -47,11 +48,18 @@ typedef struct {
 	char ps3mapi_note[160];   /* raw PS3MAPI answers, for the status screen */
 	bool catcher_ran;         /* catcher.status written by this boot's plugin */
 	char catcher_state[48];   /* "on" | "off - <reason>" | "not run yet" | "restored" */
-	int  catcher_version;     /* bundled signed-list version */
-	char catcher_verified[12];/* where the list was verified: "build" (v0.2.17) */
-	int  catcher_families;    /* entries on the list */
+	int  catcher_version;     /* active signed-list version */
+	char catcher_source[16];  /* "fetched" | "bundled" | "compiled" */
+	unsigned long long catcher_fetched; /* unix epoch seconds when list was fetched (0 = never) */
+	int  catcher_families;    /* caught families/hosts on the list */
 	unsigned catcher_caught, catcher_passed;   /* lookups caught / passed through */
 	char catcher_ip[20];      /* the answer address the catcher gives matching names */
+	bool cache_ok;            /* verified catchlist.dat exists on disk */
+	int  cache_version;
+	int  cache_families;
+	char cache_source[16];
+	unsigned long long cache_fetched;
+	char refresh_note[160];   /* last signed-list refresh result */
 	bool vsh_found;       /* PS3MAPI found the vsh process */
 	int  vsh_pid;
 	int  live_poke_patched, live_poke_orig, live_poke_total;  /* the u32 pokes, read from vsh memory */
@@ -104,6 +112,8 @@ bool op_load_plugin(int *ret, int *slot);
 /* Text of the last op_load_plugin: one line per wrapper tried, with the raw Cobra return code. */
 const char *op_load_report(void);
 
+void op_log(const char *fmt, ...);
+bool op_refresh_list(bool force, char *note, int note_len);
 void op_reboot(void);
 
 #endif

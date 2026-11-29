@@ -51,10 +51,10 @@ all: $(TARGET).sprx $(SIGNED)
 $(GEN):
 	@echo "run 'make stage' from the repo root first to generate $(GEN)"; exit 1
 
-$(TARGET).o: $(TARGET).c $(GEN)
+$(TARGET).o: $(TARGET).c $(GEN) catcher.h catchcache.h catchlist.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(TARGET_C).o: $(TARGET).c $(GEN)
+$(TARGET_C).o: $(TARGET).c $(GEN) catcher.h catchcache.h catchlist.h
 	$(CC) $(CFLAGS) -DOPENPAK_VARIANT=3 -c $< -o $@
 
 module.o: module.S

@@ -39,11 +39,11 @@ typedef struct {
 	char name[CATCHER_MAX][CATCHER_LEN];      /* lower case, no leading dot */
 } catcher_list;
 
-static int catcher_lc(int c) { return (c >= 'A' && c <= 'Z') ? c + 32 : c; }
+static __inline__ int catcher_lc(int c) { return (c >= 'A' && c <= 'Z') ? c + 32 : c; }
 
 /* Adds one entry. A leading "." or "*." is dropped. Returns 0 when it was refused (full,
  * too long, empty, fewer than two labels for a family, or characters outside a host name). */
-static int catcher_add(catcher_list *l, int kind, const char *s, int len)
+static __inline__ int catcher_add(catcher_list *l, int kind, const char *s, int len)
 {
 	int i, dots = 0, k = 0;
 	if (len > 1 && s[0] == '*' && s[1] == '.') { s += 2; len -= 2; }
@@ -63,7 +63,7 @@ static int catcher_add(catcher_list *l, int kind, const char *s, int len)
 }
 
 /* name ends with "." + fam, or equals fam (both lower case). */
-static int catcher_under(const char *name, int nlen, const char *fam)
+static __inline__ int catcher_under(const char *name, int nlen, const char *fam)
 {
 	int flen = 0, i;
 	while (fam[flen]) flen++;
@@ -73,7 +73,7 @@ static int catcher_under(const char *name, int nlen, const char *fam)
 }
 
 /* Index of the entry that catches name (lower case), or -1 when the name passes through. */
-static int catcher_match(const catcher_list *l, const char *name)
+static __inline__ int catcher_match(const catcher_list *l, const char *name)
 {
 	int nlen = 0, i, hit = -1;
 	while (name[nlen]) nlen++;
@@ -103,7 +103,7 @@ static int catcher_match(const catcher_list *l, const char *name)
 /* Decodes the single question of a DNS query: the name (lower case, dotted), its type and class,
  * and the offset just past the question. Returns 0 for anything that is not a plain one-question
  * query (those always pass through). */
-static int catcher_question(const unsigned char *q, int qlen, char *name, int *qtype, int *qclass, int *qend)
+static __inline__ int catcher_question(const unsigned char *q, int qlen, char *name, int *qtype, int *qclass, int *qend)
 {
 	int p = 12, n = 0;
 	if (!q || qlen < 17 || qlen > 4096) return 0;
@@ -136,7 +136,7 @@ static int catcher_question(const unsigned char *q, int qlen, char *name, int *q
  * record (TTL 60) for type A / ANY in class IN; any other type gets an empty NOERROR answer, so
  * nothing about a caught name ever reaches another server. Returns the length, or 0 if ans is too
  * small. */
-static int catcher_answer(const unsigned char *q, int qend, int qtype, int qclass,
+static __inline__ int catcher_answer(const unsigned char *q, int qend, int qtype, int qclass,
 			  const unsigned char ip[4], unsigned char *ans, int anssiz)
 {
 	int i, n = qend, a = (qclass == 1 && (qtype == 1 || qtype == 255));
@@ -154,9 +154,19 @@ static int catcher_answer(const unsigned char *q, int qend, int qtype, int qclas
 	return n;
 }
 
+/* Count of catchable entries (families + exact names; never-entries are exclusions). */
+static __inline__ int catcher_family_count(const catcher_list *l)
+{
+	int i, c = 0;
+	if (!l) return 0;
+	for (i = 0; i < l->n; i++)
+		if (l->kind[i] == CATCHER_FAMILY || l->kind[i] == CATCHER_EXACT) c++;
+	return c;
+}
+
 /* The whole decision for one query. Fills name (always, when the query decodes) and returns the
  * reply length (> 0: caught, ans holds the answer) or 0 (pass through). *hit is the entry index. */
-static int catcher_handle(const catcher_list *l, const unsigned char *q, int qlen,
+static __inline__ int catcher_handle(const catcher_list *l, const unsigned char *q, int qlen,
 			  unsigned char *ans, int anssiz, char *name, int *hit)
 {
 	int qtype, qclass, qend;

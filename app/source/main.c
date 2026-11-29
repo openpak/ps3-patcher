@@ -17,6 +17,7 @@
 #include <io/pad.h>
 
 #include "patcher.h"
+#include "ceiling.h"
 
 #ifndef OPENPAK_VERSION
 #define OPENPAK_VERSION "dev"
@@ -177,17 +178,10 @@ static void build_status(const op_status *s, char *out, size_t n)
 	else if (s->plugin_loaded) snprintf(cobp, sizeof(cobp), "OpenPak loaded (slot %d)", s->plugin_slot);
 	else snprintf(cobp, sizeof(cobp), "OpenPak NOT loaded (%d others)", s->plugins_other);
 
-	if (!s->plugin_listed) snprintf(catch, sizeof(catch), "off (not installed)");
-	else if (!s->catcher_ran) snprintf(catch, sizeof(catch), "not run yet");
-	else if (!strcmp(s->catcher_state, "on"))
-		snprintf(catch, sizeof(catch), "on (list %s v%d, %d families), %u caught, %u passed",
-			 s->catcher_verified[0] ? s->catcher_verified : "bundled", s->catcher_version,
-			 s->catcher_families, s->catcher_caught, s->catcher_passed);
-	else if (!strncmp(s->catcher_state, "pass-through", 12))
-		snprintf(catch, sizeof(catch), "%s (installed, nothing redirected), %u lookups passed",
-			 s->catcher_state, s->catcher_passed);
-	else
-		snprintf(catch, sizeof(catch), "%s", s->catcher_state);   /* "off - <reason>", "waiting for the XMB" */
+	op_format_catcher_line(s->plugin_listed, s->catcher_ran, s->catcher_state,
+			       s->catcher_version, s->catcher_families, s->catcher_fetched,
+			       s->catcher_source, s->catcher_caught, s->catcher_passed,
+			       catch, sizeof(catch));
 
 	if (!s->vsh_found) snprintf(live, sizeof(live), "vsh not found");
 	else snprintf(live, sizeof(live), "pokes %d/%d, CN %s, Qhook %s",
@@ -378,6 +372,8 @@ int main(int argc, char **argv)
 	}
 	if (!steps()) goto out;
 
+	/* On-console signed-list check (6h +/-10% jitter or reconnect cadence; offline-safe). */
+	op_refresh_list(false, NULL, 0);
 	op_status_read(&s);
 	build_status(&s, text, sizeof(text));
 	if (!op_supported(&s, why, sizeof(why))) {

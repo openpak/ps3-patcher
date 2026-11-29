@@ -32,6 +32,7 @@
 #include "openpak_ca_patch.h"
 #include "catchlist.h"
 #include "catcher.h"
+#include "catchcache.h"
 
 #ifndef NULL
 #define NULL ((void *)0)
@@ -293,7 +294,20 @@ static void apply_pokes(void)
 /* Descriptor res_send calls (module.S), and the trampoline that calls the saved original (module.S). */
 extern const u32 openpak_opd_qhook[2];
 
-static catcher_list g_list;
+/* Double-buffered catcher list: openpak_qhook reads g_lists[g_active] lock-free with zero syscalls;
+ * catcher_thread reloads /dev_hdd0/openpak/catchlist.dat into the inactive slot and flips g_active. */
+static catcher_list g_lists[2];
+static volatile int g_active __attribute__((section(".data.rel.ro"))) = 0;
+static int g_list_version __attribute__((section(".data.rel.ro"))) = OPENPAK_LIST_VERSION;
+static u64 g_list_fetched __attribute__((section(".data.rel.ro"))) = 0;
+static u32 g_list_checksum __attribute__((section(".data.rel.ro"))) = 0;
+static int g_list_from_cache __attribute__((section(".data.rel.ro"))) = 0;
+static char g_list_source[16] __attribute__((section(".data.rel.ro"))) = "compiled";
+
+/* Scratch buffers in .bss (not on the 16 KB catcher_thread stack) for reading catchlist.dat. */
+static char g_cache_buf[CATCHCACHE_MAX_SIZE + 1];
+static catchcache_t g_cache_tmp;
+
 static volatile int g_run __attribute__((section(".data.rel.ro"))) = 1;
 static volatile u32 g_caught __attribute__((section(".data.rel.ro"))) = 0;
 static volatile u32 g_passed __attribute__((section(".data.rel.ro"))) = 0;
@@ -310,7 +324,7 @@ static volatile u32 g_ring_w __attribute__((section(".data.rel.ro"))) = 0;
 /* The res_send query hook. Runs in the vsh process on a firmware resolver thread, so it reads vsh
  * memory directly and uses no syscalls. catcher_handle writes the DNS answer straight into the
  * firmware's answer buffer. A matching name -> res_done (3) with the box address; anything else ->
- * the original firmware hook, unchanged. */
+ * res_goahead (0), which resolves through the console's own DNS unchanged. */
 /* The firmware's res_send keeps every argument slot as a 32-bit word (vsh.self 4.93: stw r3,464(r1)
  * query, stw r4,472(r1) querylen, stw r3,124(r1) ns, resplen at 120(r1); re-read with lwz after the
  * hook). The hook's own arguments are zero-extended 32-bit addresses of those slots, so the slots must
@@ -319,11 +333,12 @@ int openpak_qhook(unsigned int *ns, unsigned int *query, int *querylen,
 		  unsigned char *ans, int anssiz, int *resplen)
 {
 	const unsigned char *q = (const unsigned char *)(unsigned long)*query;   /* 32-bit slot */
+	const catcher_list *cur = &g_lists[g_active & 1];
 	char name[CATCHER_NAME];
 	int hit = -1, r;
 
 	(void)ns;
-	r = catcher_handle(&g_list, q, *querylen, ans, anssiz, name, &hit);
+	r = catcher_handle(cur, q, *querylen, ans, anssiz, name, &hit);
 	if (r > 0) {
 		unsigned int w = g_ring_w, i;
 		for (i = 0; i + 1 < RING_W && name[i]; i++) g_ring[w % RING_N][i] = name[i];
@@ -337,18 +352,73 @@ int openpak_qhook(unsigned int *ns, unsigned int *query, int *querylen,
 	return CATCHER_GOAHEAD;
 }
 
-static void build_list(void)
+static void set_source(const char *s)
 {
 	int i;
-	g_list.n = 0;
-	g_list.ip[0] = OPENPAK_LIST_IP0; g_list.ip[1] = OPENPAK_LIST_IP1;
-	g_list.ip[2] = OPENPAK_LIST_IP2; g_list.ip[3] = OPENPAK_LIST_IP3;
+	for (i = 0; i + 1 < (int)sizeof(g_list_source) && s[i]; i++) g_list_source[i] = s[i];
+	g_list_source[i] = 0;
+}
+
+static void build_compiled_list(void)
+{
+	int i;
+	catcher_list *l = &g_lists[0];
+	l->n = 0;
+	l->ip[0] = OPENPAK_LIST_IP0; l->ip[1] = OPENPAK_LIST_IP1;
+	l->ip[2] = OPENPAK_LIST_IP2; l->ip[3] = OPENPAK_LIST_IP3;
 	for (i = 0; i < OPENPAK_LIST_N; i++) {
 		const char *nm = openpak_catch[i].name;
 		int len = 0;
 		while (nm[len]) len++;
-		catcher_add(&g_list, openpak_catch[i].kind, nm, len);
+		catcher_add(l, openpak_catch[i].kind, nm, len);
 	}
+	g_active = 0;
+	g_list_version = OPENPAK_LIST_VERSION;
+	g_list_fetched = 0;
+	g_list_checksum = 0;
+	g_list_from_cache = 0;
+	set_source("compiled");
+}
+
+/* Reads /dev_hdd0/openpak/catchlist.dat with standard LV2 sys_fs syscalls (no CFW syscalls).
+ * If valid and version >= current version, swaps it into the inactive buffer and flips g_active.
+ * Returns 1 if the active list was updated, 0 otherwise (existing list is never cleared or shrunk). */
+static int try_load_cache(void)
+{
+	int fd = -1, total = 0, next, i;
+	unsigned long long got = 0;
+	unsigned char *dst_b, *src_b;
+
+	if (sc4(801, (long)CATCHCACHE_PATH, 0, (long)&fd, 0) != 0) return 0;   /* O_RDONLY */
+	while (total < CATCHCACHE_MAX_SIZE) {
+		got = 0;
+		if (sc4(802, fd, (long)(g_cache_buf + total), CATCHCACHE_MAX_SIZE - total, (long)&got) != 0 || got == 0)
+			break;
+		total += (int)got;
+	}
+	sc4(804, fd, 0, 0, 0);
+	if (total <= 0 || total >= CATCHCACHE_MAX_SIZE) return 0;
+	g_cache_buf[total] = 0;
+
+	if (!catchcache_parse(g_cache_buf, total, g_list_version, &g_cache_tmp))
+		return 0;
+	if (g_list_from_cache && g_cache_tmp.checksum == g_list_checksum &&
+	    g_cache_tmp.version == g_list_version)
+		return 0;
+
+	next = (g_active & 1) ^ 1;
+	dst_b = (unsigned char *)&g_lists[next];
+	src_b = (unsigned char *)&g_cache_tmp.list;
+	for (i = 0; i < (int)sizeof(catcher_list); i++) dst_b[i] = src_b[i];
+	g_list_version = g_cache_tmp.version;
+	g_list_fetched = g_cache_tmp.fetched;
+	g_list_checksum = g_cache_tmp.checksum;
+	g_list_from_cache = 1;
+	set_source(g_cache_tmp.source);
+	__asm__ volatile("lwsync" ::: "memory");
+	g_active = next;
+	tr("cache loaded, version", (unsigned long long)g_list_version);
+	return 1;
 }
 
 static void set_state(const char *s)
@@ -382,7 +452,7 @@ static int install_catcher(void)
 	if (kill_switch()) { tr("catcher kill switch present", 0); set_state("off - kill switch openpak_nohook"); return 0; }
 	if (!g_vsh_pid) g_vsh_pid = find_vsh_pid();
 	if (!g_vsh_pid) { set_state("off - vsh not found"); return 0; }
-	if (g_list.n == 0) { set_state("off - empty list"); return 0; }
+	if (g_lists[g_active & 1].n == 0) { set_state("off - empty list"); return 0; }
 
 	if (mem_u32(RS_SIG0_ADDR) != RS_SIG0_VAL || mem_u32(RS_SIG1_ADDR) != RS_SIG1_VAL ||
 	    mem_u32(RS_SIG2_ADDR) != RS_SIG2_VAL || mem_u32(RS_SIG3_ADDR) != RS_SIG3_VAL ||
@@ -418,11 +488,11 @@ static void uninstall_catcher(void)
 }
 
 static int put_str(char *b, int n, const char *s) { while (*s) b[n++] = *s++; return n; }
-static int put_num(char *b, int n, unsigned long v)
+static int put_num(char *b, int n, unsigned long long v)
 {
 	char t[24]; int k = 0;
 	if (!v) t[k++] = '0';
-	while (v) { t[k++] = (char)('0' + v % 10); v /= 10; }
+	while (v) { t[k++] = (char)('0' + v % 10ULL); v /= 10ULL; }
 	while (k) b[n++] = t[--k];
 	return n;
 }
@@ -442,20 +512,22 @@ static int write_file(const char *path, const char *buf, int n, int append)
 }
 
 /* /dev_hdd0/openpak/catcher.status: one line the app parses.
- *   state=on|off... version=V families=N caught=M passed=K ip=a.b.c.d */
+ *   state=on|off... version=V source=S fetched=T families=N caught=M passed=K ip=a.b.c.d */
 static void write_catcher_status(void)
 {
-	char buf[256];
+	const catcher_list *cur = &g_lists[g_active & 1];
+	char buf[280];
 	int n = 0;
 	n = put_str(buf, n, "state="); n = put_str(buf, n, g_state);
-	n = put_str(buf, n, " version="); n = put_num(buf, n, OPENPAK_LIST_VERSION);
-	n = put_str(buf, n, " verified="); n = put_str(buf, n, OPENPAK_LIST_VERIFIED);
-	n = put_str(buf, n, " families="); n = put_num(buf, n, g_list.n);
+	n = put_str(buf, n, " version="); n = put_num(buf, n, (unsigned long long)g_list_version);
+	n = put_str(buf, n, " source="); n = put_str(buf, n, g_list_source);
+	n = put_str(buf, n, " fetched="); n = put_num(buf, n, g_list_fetched);
+	n = put_str(buf, n, " families="); n = put_num(buf, n, (unsigned long long)catcher_family_count(cur));
 	n = put_str(buf, n, " caught="); n = put_num(buf, n, g_caught);
 	n = put_str(buf, n, " passed="); n = put_num(buf, n, g_passed);
-	n = put_str(buf, n, " ip="); n = put_num(buf, n, g_list.ip[0]); buf[n++] = '.';
-	n = put_num(buf, n, g_list.ip[1]); buf[n++] = '.'; n = put_num(buf, n, g_list.ip[2]); buf[n++] = '.';
-	n = put_num(buf, n, g_list.ip[3]);
+	n = put_str(buf, n, " ip="); n = put_num(buf, n, cur->ip[0]); buf[n++] = '.';
+	n = put_num(buf, n, cur->ip[1]); buf[n++] = '.'; n = put_num(buf, n, cur->ip[2]); buf[n++] = '.';
+	n = put_num(buf, n, cur->ip[3]);
 	buf[n++] = '\n';
 	write_file("/dev_hdd0/openpak/catcher.status", buf, n, 0);
 }
@@ -494,17 +566,21 @@ static void flush_caught(u32 *seen)
 void catcher_thread(u64 arg)
 {
 	u32 seen = 0, lastc = 0xffffffffu, lastp = 0xffffffffu;
-	int i;
+	int i, ticks = 0;
 	(void)arg;
 	tr("catcher thread entered", 0);
 	write_file("/dev_hdd0/openpak/catcher.caught.log", "", 0, 0);   /* fresh caught log per boot */
 	/* Install only after the XMB has finished starting (v0.2.17 installed in module_start and froze). */
 	for (i = 0; i < INSTALL_DELAY_S && g_run; i++) {
 		flush_status();
-		if (i % 5 == 0) write_catcher_status();
+		if (i % 5 == 0) {
+			try_load_cache();   /* /dev_hdd0 may mount after module_start */
+			write_catcher_status();
+		}
 		usleep_(1000000);
 	}
 	if (g_run) {
+		try_load_cache();
 		if (kill_switch()) {
 			tr("kill switch present, hook not installed", 0);
 			set_state("off - kill switch openpak_nohook");
@@ -516,8 +592,13 @@ void catcher_thread(u64 arg)
 		write_catcher_status();
 	}
 	while (g_run) {
+		int changed = 0;
 		flush_status();
-		if (g_caught != lastc || g_passed != lastp) {
+		if (++ticks >= 60) {
+			ticks = 0;
+			changed = try_load_cache();   /* apply a fresher verified cache live */
+		}
+		if (changed || g_caught != lastc || g_passed != lastp) {
 			write_catcher_status();
 			lastc = g_caught; lastp = g_passed;
 		}
@@ -562,8 +643,9 @@ int module_start(u64 args, const void *argp)
 	}
 	apply_pokes();
 	tr("pokes done, applied", (unsigned long long)g_pk[0]);
-	build_list();
-	tr("catcher families", (unsigned long long)g_list.n);
+	build_compiled_list();
+	try_load_cache();
+	tr("catcher families", (unsigned long long)catcher_family_count(&g_lists[g_active & 1]));
 	set_state("waiting for the XMB");
 	/* The hook is installed by the thread, INSTALL_DELAY_S after boot, never here. */
 	if (start_catcher_thread() != 0) { tr("catcher thread create failed", 0); set_state("off - thread did not start"); }
