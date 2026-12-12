@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/openpak/.github/main/profile/brand/openpak-icon-512.png" width="72" height="72" alt="">
+
 # PS3 Patcher
 
 OpenPak's PS3 Patcher. A single `.pkg` you install from a USB stick and run from the XMB. It
