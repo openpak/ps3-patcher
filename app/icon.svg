@@ -1,33 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="320" height="176" viewBox="0 0 320 176">
-  <rect width="100%" height="100%" fill="#091b40"/>
-<svg x="0" y="0" width="176" height="176" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <defs>
-    <linearGradient id="op-bg" x1="68" y1="44" x2="444" y2="468" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2563eb"/>
-      <stop offset="55%" stop-color="#1d4ed8"/>
-      <stop offset="100%" stop-color="#0f2964"/>
-    </linearGradient>
-    <linearGradient id="op-sig" x1="250" y1="120" x2="380" y2="270" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#7ef2ff"/>
-      <stop offset="100%" stop-color="#06b6d4"/>
-    </linearGradient>
-    <linearGradient id="op-rim" x1="68" y1="44" x2="444" y2="468" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
-      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.06"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0.24"/>
-    </linearGradient>
-  </defs>
-  <path d="M116 44 H322 C336 44 349 50 359 60 L428 129 C438 139 444 152 444 166 V420 C444 446.5 422.5 468 396 468 H116 C89.5 468 68 446.5 68 420 V92 C68 65.5 89.5 44 116 44 Z" fill="url(#op-bg)"/>
-  <path d="M116 50 H322 C334 50 346 55 355 64 L424 133 C433 142 438 154 438 166 V420 C438 443.2 419.2 462 396 462 H116 C92.8 462 74 443.2 74 420 V92 C74 68.8 92.8 50 116 50 Z" stroke="url(#op-rim)" stroke-width="6"/>
-  <rect x="176" y="424" width="160" height="14" rx="7" fill="#ffffff" fill-opacity="0.22"/>
-  <path d="M336.6 284 A92 92 0 1 1 230 177.4" stroke="#ffffff" stroke-width="38" stroke-linecap="round"/>
-  <circle cx="246" cy="268" r="32" fill="#ffffff"/>
-  <path d="M283.4 183.9 A92 92 0 0 1 330.1 230.6" stroke="url(#op-sig)" stroke-width="36" stroke-linecap="round"/>
-  <path d="M304.8 142.8 A138 138 0 0 1 371.2 209.2" stroke="url(#op-sig)" stroke-width="28" stroke-linecap="round"/>
+  <rect width="320" height="176" fill="#142938"/>
+<svg x="12" y="18" width="140" height="140" viewBox="0 0 108 108" fill="none">
+  <title>OpenPak PS3 Patcher</title>
+  <!-- Wireless network signal above controller -->
+  <path d="M46 31A11.5 11.5 0 0 1 62 31" stroke="#53D3C4" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M40 24A20 20 0 0 1 68 24" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
+  <!-- Iconic DualShock 3 / Sixaxis twin-grip silhouette -->
+  <path fill="#4F8BFF" d="M31 41C23.5 41 18 46.8 17 54.5L14.5 72.5C13.8 78 18 83 23.5 83C27.5 83 31 80.5 32.8 76.8L37 68H71L75.2 76.8C77 80.5 80.5 83 84.5 83C90 83 94.2 78 93.5 72.5L91 54.5C90 46.8 84.5 41 77 41H31Z"/>
+  <!-- Left D-pad -->
+  <path d="M31 49V60M25.5 54.5H36.5" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round"/>
+  <!-- Right 4 action buttons -->
+  <circle cx="77" cy="49.2" r="2.3" fill="#53D3C4"/>
+  <circle cx="77" cy="59.8" r="2.3" fill="#FFFFFF"/>
+  <circle cx="71.7" cy="54.5" r="2.3" fill="#FFFFFF"/>
+  <circle cx="82.3" cy="54.5" r="2.3" fill="#FFFFFF"/>
+  <!-- Twin symmetric analog sticks -->
+  <circle cx="44" cy="64.5" r="5" fill="#142938"/>
+  <circle cx="64" cy="64.5" r="5" fill="#142938"/>
+  <!-- Center PS home LED -->
+  <circle cx="54" cy="52" r="2.6" fill="#142938"/>
+  <circle cx="54" cy="52" r="1.4" fill="#53D3C4"/>
 </svg>
 
-  <g font-family="Noto Sans" font-weight="bold">
-    <text x="160" y="88" font-size="33" fill="white">OpenPak</text>
-    <text x="160" y="118" font-size="19" fill="#7ef2ff">PS3 Patcher</text>
+  <g font-family="Noto Sans, DejaVu Sans, sans-serif" font-weight="bold">
+    <text x="158" y="84" font-size="33" fill="#FFFFFF">OpenPak</text>
+    <text x="159" y="116" font-size="19" fill="#53D3C4">PS3 Patcher</text>
   </g>
 </svg>
